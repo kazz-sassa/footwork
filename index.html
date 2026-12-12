@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="フットワーク">
+<meta name="theme-color" content="#111">
+<title>フットワーク練習</title>
+<meta name="claude:search" content="バドミントンのフットワーク練習用タイマー。コートを6マスに分けた画面で、ランダムに1マスが赤や黄色に光り、その位置へ足を動かす。光る間隔・回数・セット数・休憩を設定でき、番号の読み上げやカウントダウンもある。三脚に立てたスマホで使う想定のシャドーフットワーク練習アプリ。">
+<style>
+  :root {
+    --court: #1f7a3a;
+    --start: #ffd400;
+    --line: #f2f2f2;
+    --hit: #e60012;
+    --bg: #111;
+    --fg: #fff;
+    --muted: #aaa;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .screen { display: none; height: 100%; flex-direction: column; }
+  .screen.on { display: flex; }
+
+  /* ===== 設定画面 ===== */
+  #setup { padding: 20px; overflow-y: auto; gap: 14px; }
+  h1 { font-size: 22px; margin: 4px 0 4px; }
+  .row { background: #1d1d1d; border-radius: 14px; padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .row label { font-size: 16px; }
+  .row small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .stepper { display: flex; align-items: center; gap: 8px; }
+  .stepper button { width: 44px; height: 44px; border-radius: 50%; border: none; background: #333; color: #fff; font-size: 22px; }
+  .stepper output { min-width: 64px; text-align: center; font-size: 20px; font-weight: bold; font-variant-numeric: tabular-nums; }
+  select { font-size: 16px; padding: 8px; border-radius: 8px; background: #333; color: #fff; border: none; }
+  .switch { width: 52px; height: 32px; appearance: none; background: #444; border-radius: 16px; position: relative; transition: .2s; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: .2s; }
+  .switch:checked { background: #34c759; }
+  .switch:checked::after { left: 23px; }
+  .start { margin-top: 6px; padding: 18px; font-size: 22px; font-weight: bold; border: none; border-radius: 16px; background: var(--start); color: #111; }
+  .total { text-align: center; color: var(--muted); font-size: 13px; }
+
+  /* ===== 練習画面 ===== */
+  #run { align-items: center; justify-content: center; padding: 12px; gap: 10px; }
+  .info { display: flex; justify-content: space-between; width: min(92vw, 60vh); font-weight: bold; font-size: clamp(16px, 3.5vh, 28px); }
+  .court { position: relative; width: min(92vw, 60vh); aspect-ratio: 2 / 3; max-height: 72vh;
+    background: var(--court); border: 6px solid var(--line); border-radius: 6px;
+    display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 1fr); }
+  .cell { display: flex; align-items: center; justify-content: center; font-size: clamp(48px, 12vh, 140px); font-weight: 900;
+    border: 3px solid var(--line); color: rgba(255,255,255,.9); transition: background .08s, color .08s; }
+  .cell.hit { background: var(--hit); color: #fff; }
+  .cell.hit.yellow { background: var(--start); color: #111; }
+  .center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.5); pointer-events: none; }
+  .msg { min-height: 1.4em; font-size: clamp(16px, 3.2vh, 26px); color: var(--muted); text-align: center; }
+  .big { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.7);
+    font-size: clamp(80px, 25vh, 240px); font-weight: 900; z-index: 5; flex-direction: column; text-align: center; }
+  .big.on { display: flex; }
+  .big small { font-size: clamp(18px, 4vh, 36px); color: var(--muted); font-weight: bold; }
+  .side { position: relative; z-index: 6; }  /* 休憩中の大きな表示より手前に出して、ボタンを押せるようにする */
+  .ctrl { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .ctrl #skipBtn { background: var(--start); color: #111; font-weight: bold; }
+  .ctrl button { padding: 12px 22px; font-size: 18px; border-radius: 12px; border: none; background: #333; color: #fff; }
+
+  /* 横向きのときはコートと情報を横に並べる */
+  @media (orientation: landscape) {
+    #run { flex-direction: row; flex-wrap: wrap; }
+    .court { width: auto; height: 82vh; max-height: none; }
+    .side { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+    .info { flex-direction: column; width: auto; gap: 6px; text-align: center; font-size: 5vh; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 設定画面 -->
+<section id="setup" class="screen on">
+  <h1>🏸 フットワーク練習</h1>
+
+  <div class="row"><label>表示の間隔<small>次のマスが光るまでの秒数</small></label>
+    <div class="stepper" data-key="interval" data-min="0.3" data-max="10" data-step="0.1" data-unit="秒"></div></div>
+
+  <div class="row"><label>1セットの回数</label>
+    <div class="stepper" data-key="reps" data-min="1" data-max="200" data-step="1" data-unit="回"></div></div>
+
+  <div class="row"><label>セット数</label>
+    <div class="stepper" data-key="sets" data-min="1" data-max="20" data-step="1" data-unit="セット"></div></div>
+
+  <div class="row"><label>セット間の休憩</label>
+    <div class="stepper" data-key="rest" data-min="0" data-max="300" data-step="5" data-unit="秒"></div></div>
+
+  <div class="row"><label>開始前のカウントダウン</label>
+    <div class="stepper" data-key="countdown" data-min="0" data-max="10" data-step="1" data-unit="秒"></div></div>
+
+  <div class="row"><label>音<small>マスが光るときに鳴らす</small></label>
+    <select id="sound">
+      <option value="voice">番号を読み上げ</option>
+      <option value="beep">ピッ</option>
+      <option value="off">なし</option>
+    </select></div>
+
+  <div class="row"><label>同じマスを続けて出さない</label>
+    <input type="checkbox" class="switch" id="noRepeat"></div>
+
+  <div class="row"><label>光る色</label>
+    <select id="color">
+      <option value="red">赤だけ</option>
+      <option value="yellow">黄色だけ</option>
+      <option value="mix">赤と黄色ランダム</option>
+    </select></div>
+
+  <button class="start" id="startBtn">スタート</button>
+  <div class="total" id="total"></div>
+</section>
+
+<!-- 練習画面 -->
+<section id="run" class="screen">
+  <div class="court" id="court">
+    <div class="cell" data-n="1">1</div><div class="cell" data-n="4">4</div>
+    <div class="cell" data-n="2">2</div><div class="cell" data-n="5">5</div>
+    <div class="cell" data-n="3">3</div><div class="cell" data-n="6">6</div>
+    <div class="center"></div>
+  </div>
+  <div class="side">
+    <div class="info"><span id="setLabel">SET 1/3</span><span id="repLabel">0/20</span></div>
+    <div class="msg" id="msg">センターで構えて</div>
+    <div class="ctrl">
+      <button id="skipBtn" style="display:none">休憩をスキップ</button>
+      <button id="pauseBtn">一時停止</button>
+      <button id="stopBtn">終了</button>
+    </div>
+  </div>
+  <div class="big" id="big"></div>
+</section>
+
+<script>
+// ===== 最新版チェック（iPhoneのSafariが古いページを使い回すため） =====
+const BUILD = '2026-12-12-5';
+fetch(location.href.split('#')[0], { cache: 'no-store' }).then(r => r.text()).then(t => {
+  const m = t.match(/const BUILD = '([^']+)'/);
+  if (m && m[1] !== BUILD && !sessionStorage.getItem('reloaded-' + m[1])) {
+    sessionStorage.setItem('reloaded-' + m[1], '1');
+    location.reload();
+  }
+}).catch(() => {});
+
+const DEFAULTS = { interval: 1, reps: 20, sets: 3, rest: 30, countdown: 3, sound: 'voice', noRepeat: true, color: 'red' };
+const STORE = 'footwork-settings-v1';
+let cfg = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(STORE) || '{}'));
+const save = () => localStorage.setItem(STORE, JSON.stringify(cfg));
+const $ = id => document.getElementById(id);
+
+// ===== 設定画面 =====
+document.querySelectorAll('.stepper').forEach(el => {
+  const { key, min, max, step, unit } = el.dataset;
+  const mn = +min, mx = +max, st = +step;
+  const dec = st < 1 ? 1 : 0;
+  el.innerHTML = '<button>−</button><output></output><button>＋</button>';
+  const [minus, out, plus] = el.children;
+  const show = () => { out.textContent = cfg[key].toFixed(dec) + unit; updateTotal(); };
+  const change = d => { cfg[key] = Math.min(mx, Math.max(mn, Math.round((cfg[key] + d) / st) * st)); cfg[key] = +cfg[key].toFixed(dec); save(); show(); };
+  // 長押しで連続して変える
+  [[minus, -st], [plus, st]].forEach(([b, d]) => {
+    let t;
+    const stop = () => clearInterval(t);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); change(d); t = setInterval(() => change(d), 150); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop));
+  });
+  show();
+});
+$('sound').value = cfg.sound;
+$('sound').onchange = e => { cfg.sound = e.target.value; save(); };
+$('noRepeat').checked = cfg.noRepeat;
+$('noRepeat').onchange = e => { cfg.noRepeat = e.target.checked; save(); };
+$('color').value = cfg.color;
+$('color').onchange = e => { cfg.color = e.target.value; save(); };
+
+function updateTotal() {
+  const sec = cfg.interval * cfg.reps * cfg.sets + cfg.rest * (cfg.sets - 1);
+  $('total').textContent = '合計 約' + (sec >= 60 ? Math.floor(sec / 60) + '分' : '') + Math.round(sec % 60) + '秒';
+}
+
+// ===== 音 =====
+let audio;
+function beep(freq = 880, ms = 120) {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.frequency.value = freq; o.connect(g); g.connect(audio.destination);
+  g.gain.setValueAtTime(0.4, audio.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + ms / 1000);
+  o.start(); o.stop(audio.currentTime + ms / 1000);
+}
+let jaVoice = null;
+function pickVoice() { jaVoice = speechSynthesis.getVoices().find(v => v.lang.startsWith('ja')) || null; }
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+const YOMI = { 1: 'いち', 2: 'に', 3: 'さん', 4: 'よん', 5: 'ご', 6: 'ろく' };
+function say(text, rate = 1.6) {
+  if (!('speechSynthesis' in window)) return beep();
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ja-JP'; u.rate = rate; if (jaVoice) u.voice = jaVoice;
+  speechSynthesis.speak(u);
+}
+function cue(n) {
+  if (cfg.sound === 'voice') say(YOMI[n]);
+  else if (cfg.sound === 'beep') beep();
+}
+
+// ===== 画面スリープ防止 =====
+let wakeLock = null;
+async function keepAwake() { try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && running) keepAwake(); });
+
+// ===== 練習の進行 =====
+let running = false, paused = false, timer = null, resumeFn = null;
+let set = 1, rep = 0, last = 0;
+const cells = [...document.querySelectorAll('.cell')];
+
+function wait(ms, fn) { resumeFn = fn; timer = setTimeout(() => { resumeFn = null; fn(); }, ms); }
+function clearHit() { cells.forEach(c => c.classList.remove('hit', 'yellow')); }
+function labels() { $('setLabel').textContent = 'SET ' + set + '/' + cfg.sets; $('repLabel').textContent = rep + '/' + cfg.reps; }
+function big(html) { $('big').innerHTML = html; $('big').classList.toggle('on', !!html); }
+
+function countdown(n, label, done) {
+  if (n <= 0) { big(''); return done(); }
+  big(n + (label ? '<small>' + label + '</small>' : ''));
+  beep(660, 100);
+  wait(1000, () => countdown(n - 1, label, done));
+}
+
+function nextCell() {
+  let n;
+  do { n = 1 + Math.floor(Math.random() * 6); } while (cfg.noRepeat && n === last);
+  last = n;
+  return n;
+}
+
+function step() {
+  if (rep >= cfg.reps) return endSet();
+  rep++; labels();
+  const n = nextCell();
+  clearHit();
+  const yellow = cfg.color === 'yellow' || (cfg.color === 'mix' && Math.random() < 0.5);
+  cells.find(c => +c.dataset.n === n).classList.add('hit', ...(yellow ? ['yellow'] : []));
+  cue(n);
+  wait(cfg.interval * 1000, step);
+}
+
+function startSet() {
+  rep = 0; last = 0; labels(); clearHit();
+  $('msg').textContent = 'センターで構えて';
+  countdown(cfg.countdown, 'SET ' + set, () => { $('msg').textContent = ''; step(); });
+}
+
+function endSet() {
+  clearHit();
+  if (set >= cfg.sets) {
+    beep(990, 400);
+    if (cfg.sound === 'voice') say('おつかれさま', 1.1);
+    big('おつかれさま！<small>' + cfg.sets + 'セット × ' + cfg.reps + '回 完了</small>');
+    $('msg').textContent = '';
+    $('pauseBtn').style.display = 'none';
+    $('stopBtn').textContent = '戻る';
+    running = false;
+    return;
+  }
+  set++;
+  beep(990, 300);
+  rest(cfg.rest);
+}
+
+function rest(sec) {
+  // 最後の数秒はカウントダウンにつなぐ
+  if (sec <= 0 || sec <= cfg.countdown) { big(''); $('skipBtn').style.display = 'none'; return startSet(); }
+  $('skipBtn').style.display = '';
+  big(sec + '<small>休憩（次は SET ' + set + '）</small>');
+  wait(1000, () => rest(sec - 1));
+}
+
+$('startBtn').onclick = () => {
+  // iPhoneでは、ボタンを押したときに音の準備をしないと鳴らない
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  audio.resume();
+  if (cfg.sound === 'voice') say(' ');
+  keepAwake();
+  $('setup').classList.remove('on'); $('run').classList.add('on');
+  $('pauseBtn').style.display = ''; $('pauseBtn').textContent = '一時停止';
+  $('stopBtn').textContent = '終了';
+  running = true; paused = false; set = 1;
+  startSet();
+};
+
+$('pauseBtn').onclick = () => {
+  if (!running) return;
+  if (!paused) {
+    paused = true; clearTimeout(timer);
+    $('pauseBtn').textContent = '再開';
+    $('msg').textContent = '一時停止中';
+  } else {
+    paused = false;
+    $('pauseBtn').textContent = '一時停止';
+    $('msg').textContent = '';
+    const fn = resumeFn; if (fn) wait(500, fn);
+  }
+};
+
+$('skipBtn').onclick = () => {
+  clearTimeout(timer); resumeFn = null;
+  paused = false; $('pauseBtn').textContent = '一時停止';
+  $('skipBtn').style.display = 'none'; big('');
+  startSet();
+};
+
+$('stopBtn').onclick = () => {
+  running = false; clearTimeout(timer); resumeFn = null;
+  $('skipBtn').style.display = 'none';
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  clearHit(); big('');
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  $('run').classList.remove('on'); $('setup').classList.add('on');
+};
+</script>
+</body>
+</html>

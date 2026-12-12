@@ -1,0 +1,4 @@
+# 公開するのは index.html だけ（IDEA.md などのメモは出さない）
+/*
+!index.html
+!.gitignore
